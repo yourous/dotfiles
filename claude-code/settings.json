@@ -101,9 +101,9 @@
         "hooks": [
           {
             "type": "command",
-            "async": true,
+            "command": "I=$(printf \"%s\" \"$CLAUDE_CODE_SESSION_ID\" | cksum | cut -d\" \" -f1); VM=$(osascript -e \"set s to (get volume settings)\" -e \"return (output volume of s as string) & \\\"|\\\" & (output muted of s as string)\" 2>/dev/null); V=${VM%|*}; M=${VM#*|}; if [ \"$V\" = \"0\" ] || [ \"$M\" = \"true\" ]; then set -- 🟤 🟠 🟡 🟢 🔵 🟣; shift $(( I % $# )); D=$(basename \"$PWD\"); B=$(git -C \"$PWD\" branch --show-current 2>/dev/null); osascript -e \"display notification \\\"$1 Claude needs input\\\" with title \\\"$D\\\" subtitle \\\"${B:-no branch}\\\"\" 2>/dev/null; else set -- Glass Ping Purr Submarine Funk Blow; shift $(( I % $# )); afplay \"/System/Library/Sounds/$1.aiff\" 2>/dev/null; fi",
             "statusMessage": "Playing session sound or showing banner",
-            "command": "I=$(printf \"%s\" \"$CLAUDE_CODE_SESSION_ID\" | cksum | cut -d\" \" -f1); VM=$(osascript -e \"set s to (get volume settings)\" -e \"return (output volume of s as string) & \\\"|\\\" & (output muted of s as string)\" 2>/dev/null); V=${VM%|*}; M=${VM#*|}; if [ \"$V\" = \"0\" ] || [ \"$M\" = \"true\" ]; then set -- 🟤 🟠 🟡 🟢 🔵 🟣; shift $(( I % $# )); D=$(basename \"$PWD\"); B=$(git -C \"$PWD\" branch --show-current 2>/dev/null); osascript -e \"display notification \\\"$1 Claude needs input\\\" with title \\\"$D\\\" subtitle \\\"${B:-no branch}\\\"\" 2>/dev/null; else set -- Glass Ping Purr Submarine Funk Blow; shift $(( I % $# )); afplay \"/System/Library/Sounds/$1.aiff\" 2>/dev/null; fi"
+            "async": true
           }
         ]
       }
@@ -136,7 +136,8 @@
     ]
   },
   "enabledPlugins": {
-    "context7@claude-plugins-official": true
+    "context7@claude-plugins-official": true,
+    "stripe@claude-plugins-official": true
   },
   "language": "Japanese",
   "autoUpdatesChannel": "latest",
