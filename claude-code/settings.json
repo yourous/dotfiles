@@ -72,17 +72,6 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/.config/tmux/scripts/agent-state-wrapper.sh --agent claude --state running"
-          }
-        ]
-      }
-    ],
     "Notification": [
       {
         "matcher": "",
@@ -90,10 +79,6 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/notify.sh"
-          },
-          {
-            "type": "command",
-            "command": "bash ~/.config/tmux/scripts/agent-state-wrapper.sh --agent claude --state needs-input"
           }
         ]
       },
@@ -115,21 +100,6 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/notify.sh"
-          },
-          {
-            "type": "command",
-            "command": "bash ~/.config/tmux/scripts/agent-state-wrapper.sh --agent claude --state done"
-          }
-        ]
-      }
-    ],
-    "PermissionRequest": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/.config/tmux/scripts/agent-state-wrapper.sh --agent claude --state needs-input"
           }
         ]
       }
