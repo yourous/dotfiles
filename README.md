@@ -77,6 +77,13 @@ context7 はプラグイン版と重複するため通常は登録不要。
   (WSL 内に Chrome を入れるか、Windows 側 Chrome をリモートデバッグポート付きで起動する)
 - postgres MCP の接続先はローカル Supabase の既定値 (localhost:54322)
 
+## シェルについて
+
+両マシンともログインシェルは zsh を前提とする (`shell/*.zsh` は zsh 専用)。
+`setup.sh` / `bin/devlog` / `claude-code/hooks/notify.sh` は bash スクリプトだが、
+shebang または明示的な `bash` 呼び出しで実行されるためログインシェルに依存しない。
+いずれも zsh から直接実行しても動くことを確認済み。
+
 ## OS ごとの挙動差分 (実行時判定)
 
 - **通知** (`claude-code/hooks/notify.sh`):

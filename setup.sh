@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # dotfiles セットアップスクリプト (macOS / WSL Ubuntu / Linux 共通、冪等)。
 # クローン後に `bash ~/dotfiles/setup.sh` を実行するとシンボリックリンク一式を作成する。
+# bash / zsh のどちらから実行しても動く (ログインシェルが zsh でも問題ない)。
 # OS 固有の挙動 (通知・WSL 用シェル設定) は実行時判定のスクリプト側が担うため、
 # ここではリンク作成と環境チェックのみを行う。
 set -euo pipefail
 
-DOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# zsh で実行された場合は BASH_SOURCE が無いため $0 に折り返す
+DOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 echo "==> ディレクトリ作成"
 mkdir -p "$HOME/Projects" "$HOME/.claude" "$HOME/.local/bin" "$HOME/.config/git"
