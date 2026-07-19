@@ -20,6 +20,7 @@ OS 差分はファイルの生成し分けではなく、**実行時の OS 判�
 | `shell/wsl.zsh` | WSL 専用: case-insensitive 補完/グロブ, pbcopy/pbpaste/open | 同上 |
 | `bin/devlog` | 任意コマンドのログ化ラッパー | `~/.local/bin/devlog` |
 | `git/ignore` | グローバル gitignore (`logs/` 等) | `~/.config/git/ignore` |
+| `windows/swap-ctrl-capslock.ps1` | Ctrl⇄CapsLock 入れ替え (レジストリ) | 手動実行 (下記) |
 
 ## 新しいマシンのセットアップ (WSL2 Ubuntu)
 
@@ -27,7 +28,7 @@ WSL2 のみ対応 (WSL1 は Claude Code 非対応)。Ubuntu 内で:
 
 ```bash
 # 1. 前提ツール
-sudo apt update && sudo apt install -y zsh git direnv zsh-autosuggestions
+sudo apt update && sudo apt install -y zsh git direnv zsh-autosuggestions fzf
 #    Node.js (nvm 推奨) : https://github.com/nvm-sh/nvm
 #    uv (serena MCP 用) : https://docs.astral.sh/uv/
 #    gh (任意)          : https://github.com/cli/cli
@@ -93,3 +94,16 @@ shebang または明示的な `bash` 呼び出しで実行されるためログ�
     zsh の補完とグロブを case-insensitive 化して操作感を揃える
     (ファイルシステム自体は変わらない。`/mnt/c` はもともと区別しない)
   - `pbcopy` / `pbpaste` / `open` を Windows 連携で提供
+- **fzf** (`shell/zshrc`): Ctrl+R の fuzzy 履歴検索。macOS は `~/.fzf.zsh`、
+  Ubuntu は `fzf --zsh` (0.48+) → apt 配布の key-bindings の順で読み込む
+
+## Windows 本体設定: Ctrl⇄CapsLock 入れ替え
+
+macOS の Karabiner による swap と同等の設定。WSL からレジストリ (Scancode Map) を書く:
+
+```bash
+powershell.exe -NoProfile -Command "Start-Process powershell -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','$(wslpath -w ~/dotfiles/windows/swap-ctrl-capslock.ps1)')"
+```
+
+UAC ダイアログで「はい」を選び、サインアウトまたは再起動で反映される。
+元に戻す方法はスクリプト内のコメント参照。

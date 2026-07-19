@@ -40,7 +40,16 @@ function gitclean() {
   git branch -d "$1" && git push origin --delete "$1"
 }
 
-[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+# fzf: Ctrl+R の fuzzy 履歴検索など。macOS は ~/.fzf.zsh、
+# Ubuntu は fzf --zsh (0.48+) か apt 配布の key-bindings スクリプトを読む
+if [ -f ~/.fzf.zsh ]; then
+  source ~/.fzf.zsh
+elif command -v fzf &>/dev/null && fzf --zsh &>/dev/null; then
+  source <(fzf --zsh)
+elif [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ]; then
+  source /usr/share/doc/fzf/examples/key-bindings.zsh
+  [ -f /usr/share/doc/fzf/examples/completion.zsh ] && source /usr/share/doc/fzf/examples/completion.zsh
+fi
 
 command -v direnv &>/dev/null && eval "$(direnv hook zsh)"
 
