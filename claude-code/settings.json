@@ -43,12 +43,6 @@
       "Read(~/Projects/**)",
       "Read(~/dotfiles/**)",
       "Read(~/.claude/**)",
-      "Glob(~/Projects/**)",
-      "Glob(~/dotfiles/**)",
-      "Glob(~/.claude/**)",
-      "Grep(~/Projects/**)",
-      "Grep(~/dotfiles/**)",
-      "Grep(~/.claude/**)",
       "WebFetch",
       "WebSearch"
     ],
@@ -59,6 +53,7 @@
     ],
     "defaultMode": "acceptEdits"
   },
+  "model": "claude-fable-5[1m]",
   "enableAllProjectMcpServers": true,
   "hooks": {
     "PreToolUse": [
@@ -74,32 +69,12 @@
     ],
     "Notification": [
       {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/notify.sh"
-          }
-        ]
-      },
-      {
         "hooks": [
           {
             "type": "command",
             "command": "I=$(printf \"%s\" \"$CLAUDE_CODE_SESSION_ID\" | cksum | cut -d\" \" -f1); VM=$(osascript -e \"set s to (get volume settings)\" -e \"return (output volume of s as string) & \\\"|\\\" & (output muted of s as string)\" 2>/dev/null); V=${VM%|*}; M=${VM#*|}; if [ \"$V\" = \"0\" ] || [ \"$M\" = \"true\" ]; then set -- 🟤 🟠 🟡 🟢 🔵 🟣; shift $(( I % $# )); D=$(basename \"$PWD\"); B=$(git -C \"$PWD\" branch --show-current 2>/dev/null); osascript -e \"display notification \\\"$1 Claude needs input\\\" with title \\\"$D\\\" subtitle \\\"${B:-no branch}\\\"\" 2>/dev/null; else set -- Glass Ping Purr Submarine Funk Blow; shift $(( I % $# )); afplay \"/System/Library/Sounds/$1.aiff\" 2>/dev/null; fi",
             "statusMessage": "Playing session sound or showing banner",
             "async": true
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/notify.sh"
           }
         ]
       }
@@ -110,6 +85,9 @@
     "stripe@claude-plugins-official": true
   },
   "language": "Japanese",
+  "effortLevel": "xhigh",
   "autoUpdatesChannel": "latest",
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
   "agentPushNotifEnabled": true
 }

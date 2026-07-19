@@ -43,3 +43,15 @@
   - JSDoc: queries / services を変更したら `/jsdoc` で Why-not に精査せよ
 - 検証: `~/Projects/**/CLAUDE.md` で定義された `Verification` を実行せよ
 - 更新: 関連するドキュメントを調査して `**/*.md` を更新せよ
+
+## Local Dev Logs
+
+> [!NOTE]
+> 開発サーバー等の生ログは `devlog <name> <command...>` で `logs/<name>.log` に残せる
+> 例: `devlog dev npm run dev` / `devlog supabase supabase start`
+
+- `$HOME/Projects/` 配下では npm/pnpm/yarn/supabase/cloudflared は自動でログ化される
+- ランタイムエラーの調査時は、まず該当プロジェクトの `logs/*.log` を確認せよ
+- `logs/` はグローバル gitignore で無視され、コミットされない
+- 任意コマンドは `devlog <name> <command...>` で明示的にログ化できる（`~/.local/bin/devlog`）
+- 自動ラップは `~/.zshrc` 定義、`npm run dev` → `logs/dev.log` のように script 名で分かれる
