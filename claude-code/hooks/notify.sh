@@ -32,14 +32,23 @@ case "$(uname -s)" in
       E=$(pick 🟤 🟠 🟡 🟢 🔵 🟣)
       # PowerShell の文字列リテラル内で ' を '' にエスケープする
       T="$D (${B:-no branch})"; T=${T//\'/\'\'}
-      powershell.exe -NoProfile -Command - <<EOF 2>/dev/null
+      # トースト表示の前提 (2 点):
+      #  1) AppUserModelID を HKCU に登録しないと Show() が成功してもバナーが出ない
+      #     (管理者権限は不要・冪等に登録)。
+      #  2) PowerShell へは -EncodedCommand (UTF-16LE base64) で渡す。
+      #     `powershell.exe -Command -` (stdin) 方式は WSL 環境で実行されないことがあるため。
+      ps_script="\$AppId = 'Claude Code'
+\$reg = 'HKCU:\\Software\\Classes\\AppUserModelId\\' + \$AppId
+if (-not (Test-Path \$reg)) { New-Item -Path \$reg -Force | Out-Null }
+New-ItemProperty -Path \$reg -Name 'DisplayName' -Value 'Claude Code' -PropertyType String -Force | Out-Null
 \$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 \$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
 \$texts = \$xml.GetElementsByTagName('text')
 \$null = \$texts.Item(0).AppendChild(\$xml.CreateTextNode('$T'))
 \$null = \$texts.Item(1).AppendChild(\$xml.CreateTextNode('$E Claude needs input'))
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Claude Code').Show([Windows.UI.Notifications.ToastNotification]::new(\$xml))
-EOF
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(\$AppId).Show([Windows.UI.Notifications.ToastNotification]::new(\$xml))"
+      enc=$(printf '%s' "$ps_script" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
+      powershell.exe -NoProfile -EncodedCommand "$enc" >/dev/null 2>&1
     elif command -v notify-send >/dev/null 2>&1; then
       E=$(pick 🟤 🟠 🟡 🟢 🔵 🟣)
       notify-send "$D (${B:-no branch})" "$E Claude needs input" 2>/dev/null
