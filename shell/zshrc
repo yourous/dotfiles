@@ -1,0 +1,55 @@
+# dotfiles 共有 zsh 設定。各マシンの ~/.zshrc からは
+#   source "$HOME/dotfiles/shell/zshrc"
+# の 1 行だけで読み込む (setup.sh が追記する)。
+# OS 固有の設定は末尾の判定で wsl.zsh 等に分離している。
+
+export LESSCHARSET=utf-8
+
+# 補完: macOS は brew の zsh-completions を fpath に追加。
+# Ubuntu は /usr/share/zsh/vendor-completions が標準で fpath に入っているため追加不要。
+if type brew &>/dev/null; then
+  FPATH="$(brew --prefix)/share/zsh-completions:$FPATH"
+fi
+autoload -Uz compinit
+compinit
+zstyle ':completion:*' menu select
+
+# 補完メニュー内での移動
+zmodload zsh/complist
+bindkey -M menuselect '^n' down-line-or-history
+bindkey -M menuselect '^p' up-line-or-history
+
+# zsh-autosuggestions: brew (macOS) / apt (Ubuntu) のどちらの配置でも読む
+for _as in /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+           /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+  if [ -f "$_as" ]; then
+    source "$_as"
+    break
+  fi
+done
+unset _as
+
+# VS Code
+if command -v code-insiders &>/dev/null; then
+  alias code="code-insiders"
+fi
+
+printf '\e[?2004l'
+
+function gitclean() {
+  git branch -d "$1" && git push origin --delete "$1"
+}
+
+[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+
+command -v direnv &>/dev/null && eval "$(direnv hook zsh)"
+
+export PATH="$HOME/.local/bin:$PATH"
+
+# Projects 配下での自動ログ化 (devlog 相当)
+source "$HOME/dotfiles/shell/autolog.zsh"
+
+# OS 固有設定: WSL (Ubuntu on Windows) のときだけ wsl.zsh を読み込む
+if [[ "$(uname -s)" == "Linux" ]] && { grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]; }; then
+  source "$HOME/dotfiles/shell/wsl.zsh"
+fi

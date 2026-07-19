@@ -54,4 +54,4 @@
 - ランタイムエラーの調査時は、まず該当プロジェクトの `logs/*.log` を確認せよ
 - `logs/` はグローバル gitignore で無視され、コミットされない
 - 任意コマンドは `devlog <name> <command...>` で明示的にログ化できる（`~/.local/bin/devlog`）
-- 自動ラップは `~/.zshrc` 定義、`npm run dev` → `logs/dev.log` のように script 名で分かれる
+- 自動ラップは `~/dotfiles/shell/autolog.zsh` 定義、`npm run dev` → `logs/dev.log` のように script 名で分かれる

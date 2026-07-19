@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# 任意コマンドの出力を画面に表示しつつ ./logs/<name>.log にも残すグローバルラッパー。
+# どのプロジェクトでも使える (~/.local/bin/devlog, PATH 済み)。
+# 出力先 logs/ はグローバル gitignore (~/.config/git/ignore) で無視されるため、
+# 各プロジェクトに設定をコミットする必要がない。
+#
+# Usage: devlog <name> <command...>
+#   devlog dev      npm run dev
+#   devlog supabase supabase start
+#   devlog tunnel   cloudflared tunnel run
+#
+# その後 Claude には「@logs/dev.log を見て」や `tail -f logs/dev.log` で渡せる。
+set -uo pipefail
+
+name="${1:?usage: devlog <name> <command...>}"
+shift
+
+mkdir -p logs
+# 2>&1 で stderr も取り込み、tee で画面表示とファイル追記を両立する。
+# pipefail により tee ではなくコマンド本体の終了コードを返す。
+"$@" 2>&1 | tee "logs/${name}.log"
