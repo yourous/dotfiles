@@ -58,6 +58,13 @@ export PATH="$HOME/.local/bin:$PATH"
 # Projects 配下での自動ログ化 (devlog 相当)
 source "$HOME/dotfiles/shell/autolog.zsh"
 
+# マシン/プロジェクト固有の設定: ~/.zshrc.d/*.zsh があれば読み込む。
+# dotfiles (git 管理) に入れたくないローカル設定を 1 プロジェクト 1 ファイルで置く。
+for _local in "$HOME"/.zshrc.d/*.zsh(N); do
+  source "$_local"
+done
+unset _local
+
 # OS 固有設定: WSL (Ubuntu on Windows) のときだけ wsl.zsh を読み込む
 if [[ "$(uname -s)" == "Linux" ]] && { grep -qi microsoft /proc/version 2>/dev/null || [ -n "${WSL_DISTRO_NAME:-}" ]; }; then
   source "$HOME/dotfiles/shell/wsl.zsh"
