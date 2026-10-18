@@ -13,11 +13,33 @@ qc --down     # 常駐トンネルを落とす
 
 OpenCode 内: `/init` でその project に AGENTS.md を作る、Tab で Plan / Build 切替、`/models` でモデル一覧。
 
+## 画像・動画の生成 (`ocgen`)
+
+OpenCode に「白い猫が夏の庭にいる画像を 2 枚作って」のように頼むと、`AGENTS.md` の規則に従って
+bash で `ocgen "<依頼文>" --count 2` を 1 回だけ実行する。`ocgen` は `llmgen.py` / `cgen.py` を
+サブプロセスで呼ぶだけで、どちらも変更していない。
+
+```bash
+ocgen "<依頼文>" [--count N] [--image <path> ...] [--dry-run]
+```
+
+1. `llmgen run "<依頼>" --dry-run` でルーターの判断 JSON を得る (質問ならそのまま表示して終了)
+2. 登録キャラ → `llmgen image … --dry-run --yes` で jobs.json を作文させ、`cgen.py gen … --no-sheet` を実行 (**コンタクトシートは作らない**)。
+   台帳ワークフロー → `cgen.py run --workflow … --count N` (テーマに時刻を付けて依頼ごとに新しいフォルダ)。
+   動画・人物登録 → `llmgen video` / `llmgen newchar` に委譲
+3. 生成前に Qwen を降ろし、生成後に **ComfyUI を再起動して VRAM を手放させ、Qwen を先にロードしてから戻る**。
+   OpenCode は最終報告のためにもう 1 ターン LLM を呼ぶので、これをしないと Ollama のロードが 5 分待って失敗する (2026-10-19 実測 657 秒の主因)
+
+速さの目安: 同じ画質なら `qwen` 方式と同等 (FLUX.2 20 steps 1 枚で約 4.5 分、Z-Image 2 枚で約 2.5 分)。
+`qwen` 方式の 94 秒は Steps=2 の低画質だったもので、ルーターの文言を変えない限り再現しない。
+
 ## 構成
 
 | パス | 内容 | リンク先 |
 |---|---|---|
 | `bin/qc` | 起動ラッパー (トンネル + `exec opencode`) | `~/.local/bin/qc` |
+| `opencode/AGENTS.md` | OpenCode のグローバル規則 (生成依頼は `ocgen` を 1 回だけ実行) | `~/.config/opencode/AGENTS.md` |
+| `opencode/ocgen` | 生成ラッパー (判断 → cgen → ComfyUI 再起動 → Qwen 再ロード) | `~/.local/bin/ocgen` |
 | `opencode/opencode.json` | provider `ollama` (`@ai-sdk/openai-compatible`, `http://127.0.0.1:11434/v1`)、既定モデル、`enabled_providers` | `~/.config/opencode/opencode.json` |
 | `opencode/rollback.sh` | `snapshot` / `verify` / 導入前へ戻す | リンクしない |
 | `opencode/baseline.txt` | 導入前の指紋 (`rollback.sh snapshot` の出力) | リンクしない |
@@ -34,6 +56,8 @@ brew install anomalyco/tap/opencode
 mkdir -p ~/.config/opencode
 ln -sfn ~/dotfiles/opencode/opencode.json ~/.config/opencode/opencode.json
 ln -sfn ~/dotfiles/bin/qc ~/.local/bin/qc
+ln -sfn ~/dotfiles/opencode/ocgen ~/.local/bin/ocgen
+ln -sfn ~/dotfiles/opencode/AGENTS.md ~/.config/opencode/AGENTS.md
 ```
 
 ## 導入前に戻す

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""ocgen: OpenCode から画像・動画生成を 1 コマンドで済ませるラッパー。
+
+llmgen.py (判断・作文) と cgen.py (ComfyUI 実行) をサブプロセスで呼ぶだけで、どちらも変更しない。
+qwen (llmgen chat) との違い:
+  - コンタクトシートを作らない (cgen.py gen --no-sheet)
+  - 台帳ワークフローでも --count N で N 枚 (llmgen の execute_plan は枚数を渡さない)
+  - 依頼ごとに新しい出力フォルダ (台帳ワークフローのテーマに時刻を付ける)
+  - 生成後に ComfyUI を再起動して VRAM を手放させ、Qwen を先にロードしてから戻る。
+    OpenCode は最終報告のために必ずもう 1 ターン LLM を呼ぶ。ComfyUI が VRAM を握ったままだと
+    Ollama のロードが 5 分待って失敗する (2026-10-19 実測 657 秒の主因)
+
+  ocgen "<依頼文>" [--count N] [--image <path> ...] [--dry-run]
+"""
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SKILL = Path.home() / ".claude" / "skills" / "generate-character-image"
+LLMGEN = SKILL / "scripts" / "llmgen.py"
+CGEN = SKILL / "scripts" / "cgen.py"
+WORKFLOWS = SKILL / "workflows.json"
+MODEL = os.environ.get("LLMGEN_MODEL", "qwen38-hauhau:q5")   # llmgen.py と同じ既定・同じ環境変数
+SSH_HOST = os.environ.get("LLMGEN_SSH_HOST", "wsl")
+OLLAMA = "http://127.0.0.1:11434"
+PY = sys.executable
+
+
+def log(msg):
+    print(f"[ocgen] {msg}", file=sys.stderr, flush=True)
+
+
+def ssh(script, timeout=300, stdin=None):
+    return subprocess.run(["ssh", "-o", "BatchMode=yes", SSH_HOST, script],
+                          input=stdin, capture_output=True, text=True, timeout=timeout)
+
+
+def ollama(path, body, timeout=300):
+    """llmgen.py の ollama() と同じ経路 (ssh + curl)。"""
+    r = ssh(f"curl -s --max-time {timeout} {OLLAMA}{path} -H 'content-type: application/json' --data-binary @-",
+            timeout=timeout + 10, stdin=json.dumps(body))
+    return r.stdout
+
+
+def run_stream(cmd):
+    """出力を流しながら実行し、(rc, 全出力) を返す (llmgen.py の run_cgen と同じ)。"""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lines = []
+    for line in p.stdout:
+        print(line, end="", flush=True)
+        lines.append(line)
+    return p.wait(), "".join(lines)
+
+
+def result_json(text):
+    i = text.find("=== RESULT ===")
+    if i < 0:
+        return {}
+    try:
+        return json.loads(text[i + len("=== RESULT ==="):])
+    except json.JSONDecodeError:
+        return {}
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "_", str(s).lower()).strip("_") or "run"
+
+
+def resolve_at(value, images):
+    if isinstance(value, str):
+        m = re.fullmatch(r"@(\d+)", value.strip())
+        if m:
+            i = int(m.group(1)) - 1
+            if 0 <= i < len(images):
+                return images[i]
+            sys.exit(f"添付画像 {value} が無い (添付は {len(images)} 枚)")
+    return value
+
+
+def show(cmd):
+    return " ".join(shlex.quote(c) for c in cmd[1:])   # 先頭の python3 は省く
+
+
+# --------------------------------------------------------------------------- 判断 (llmgen のルーターをそのまま使う)
+
+def judge(req, images):
+    cmd = [PY, str(LLMGEN), "run", req, "--dry-run"] + [x for p in images for x in ("--image", p)]
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)   # stderr (llmgen のログ) はそのまま流す
+    if r.returncode != 0:
+        sys.exit(f"llmgen run --dry-run が rc={r.returncode} で終了した")
+    out = r.stdout
+    i, j = out.find("{"), out.rfind("}")
+    if i >= 0 and j > i:
+        try:
+            return json.loads(out[i:j + 1]), out
+        except json.JSONDecodeError:
+            pass
+    return None, out   # 質問など JSON 以外
+
+
+# --------------------------------------------------------------------------- 分岐ごとのコマンド組み立て
+
+def plan_char(plan, req, count):
+    """登録キャラ: llmgen image --dry-run で jobs.json を作文させ、cgen.py gen を --no-sheet で実行する。"""
+    cmd = [PY, str(LLMGEN), "image", plan.get("request") or req, "--dry-run", "--yes"]
+    if plan.get("char"):
+        cmd += ["--char", str(plan["char"])]
+    n = count or plan.get("count")
+    if n:
+        cmd += ["--count", str(n)]
+    log("作文: " + show(cmd))
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    for line in r.stdout.splitlines():
+        if line.startswith("==="):
+            print(line, flush=True)
+    if r.returncode != 0:
+        sys.exit(f"llmgen image --dry-run が rc={r.returncode} で終了した")
+    m = re.search(r"gen --character (\S+) --theme (\S+) --jobs (\S+) --finish (\S+)", r.stdout)
+    if not m:
+        sys.exit("llmgen の出力から cgen.py gen のコマンド行を読めなかった")
+    k, t, j, f = m.groups()
+    return [PY, str(CGEN), "gen", "--character", k, "--theme", t, "--jobs", j, "--finish", f, "--no-sheet"]
+
+
+def plan_catalog(plan, images, count):
+    """台帳ワークフロー: llmgen.execute_plan と同じスロット写像で cgen.py run を組み立てる (+ --count、テーマに時刻)。"""
+    wf = plan["workflow"]
+    cat = json.loads(WORKFLOWS.read_text(encoding="utf-8"))
+    wfs = cat.get("workflows", cat)
+    entry = next((e for e in wfs.values() if isinstance(e, dict) and e.get("key") == wf and e.get("enabled")), None)
+    if entry is None:
+        sys.exit(f"台帳に無い (または enabled でない) ワークフロー: {wf}")
+    theme = f"{slug(plan.get('theme') or 'run')}_{time.strftime('%H%M')}"
+    argv = [PY, str(CGEN), "run", "--workflow", wf, "--theme", theme, "--count", str(count or 1)]
+    for sid, val in (plan.get("params") or {}).items():
+        s = entry.get("slots", {}).get(sid)
+        if s is None:
+            log(f"注意: スロット {sid} は {wf} に無いので無視")
+            continue
+        kind = s["kind"]
+        if kind == "number" and count and str(val) == str(count):
+            # 「N 枚」を Steps 等の数値スロットに入れてしまう実績 (2026-10-19: num1=2 → 2 steps) があるので、枚数と同じ値は既定に戻す
+            log(f"注意: {sid} ({s.get('title') or '数値'}) = {val} は枚数と同じなので既定値 {s.get('default')} のままにする")
+            continue
+        if kind == "image":
+            argv += ["--image", f"{sid}={resolve_at(val, images)}"]
+        elif kind == "text":
+            argv += ["--text", f"{sid}={val}"]
+        elif kind == "switch":
+            argv += ["--switch", f"{sid}={'true' if val else 'false'}"]
+        elif kind == "number":
+            argv += ["--num", f"{sid}={val}"]
+    return argv
+
+
+def plan_video(plan, req, images):
+    wf = plan["workflow"]
+    argv = [PY, str(LLMGEN), "video", plan.get("request") or req, "--target", wf.split("_")[1], "--yes"]
+    if plan.get("char"):
+        argv += ["--char", str(plan["char"])]
+    if plan.get("image"):
+        argv += ["--image", resolve_at(plan["image"], images)]
+    for r in plan.get("ref") or []:
+        argv += ["--ref", resolve_at(r, images)]
+    return argv
+
+
+def plan_newchar(plan, images):
+    return [PY, str(LLMGEN), "newchar", resolve_at(plan.get("image", "@1"), images), "--yes"]
+
+
+# --------------------------------------------------------------------------- GPU の前後処理
+
+def unload():
+    ollama("/api/chat", {"model": MODEL, "messages": [], "keep_alive": 0}, timeout=60)
+    log(f"{MODEL} を降ろした")
+
+
+def restore_gpu():
+    """生成後: ComfyUI を再起動して VRAM を手放させ (llmgen.restart_idle_comfy と同じ手順)、Qwen を先にロードしておく。"""
+    log("ComfyUI を再起動して VRAM を手放させる (約 40 秒)")
+    r = ssh("sudo -n systemctl restart comfyui && "
+            "for i in $(seq 1 40); do curl -s -m 5 127.0.0.1:8188/system_stats >/dev/null && exit 0; sleep 3; done; exit 1",
+            timeout=240)
+    if r.returncode != 0:
+        log(f"注意: ComfyUI の再起動を確認できない (rc={r.returncode}) {r.stderr.strip()[:200]}")
+    t = time.time()
+    out = ollama("/api/generate", {"model": MODEL, "keep_alive": "10m"}, timeout=600)
+    ok = '"done":true' in out.replace(" ", "")
+    log(f"{MODEL} をロードした ({time.time() - t:.0f} 秒)" if ok else f"注意: {MODEL} のロード応答が想定外: {out[:160]}")
+
+
+# --------------------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description="OpenCode 用: 依頼文から判断・生成・後始末まで 1 コマンド")
+    ap.add_argument("request", help="日本語の依頼文 (そのまま)")
+    ap.add_argument("--count", type=int, help="枚数 (依頼に書いてあれば指定する)")
+    ap.add_argument("--image", action="append", default=[], help="添付画像 (順に @1, @2 …)")
+    ap.add_argument("--dry-run", action="store_true", help="判断と組み立てたコマンドの表示まで (生成しない)")
+    a = ap.parse_args()
+    images = [str(Path(p).expanduser().resolve()) for p in a.image]
+    for p in images:
+        if not Path(p).exists():
+            sys.exit(f"添付画像が無い: {p}")
+    t0 = time.time()
+
+    plan, raw = judge(a.request, images)
+    if plan is None or "question" in plan:
+        print(plan["question"] if plan else raw.strip(), flush=True)
+        return 0
+    wf = plan.get("workflow")
+    log(f"判断: {wf} — {plan.get('why', '')}")
+
+    delegated = False   # llmgen に任せる分岐は、Qwen の降ろしも llmgen 側が行う
+    if wf == "char_image":
+        cmd = plan_char(plan, a.request, a.count)
+    elif wf in ("video_ltx", "video_h3"):
+        cmd, delegated = plan_video(plan, a.request, images), True
+    elif wf == "newchar":
+        cmd, delegated = plan_newchar(plan, images), True
+    else:
+        cmd = plan_catalog(plan, images, a.count)
+    print("実行: " + show(cmd), flush=True)
+    if a.dry_run:
+        print("--dry-run なので生成しない", flush=True)
+        return 0
+
+    if not delegated:
+        unload()
+    rc, out = run_stream(cmd)
+    res = result_json(out)
+    restore_gpu()
+
+    files = [str(f) for f in (res.get("files") or [])]
+    out_dir = res.get("finish_dir") if res.get("finish_files") else res.get("output_dir")
+    if not files and out_dir and Path(out_dir).is_dir():
+        files = sorted(str(p) for p in Path(out_dir).glob("*.png"))
+    print(f"\n=== ocgen {'完了' if rc == 0 else f'失敗 (rc={rc})'} ({time.time() - t0:.0f} 秒)", flush=True)
+    if out_dir:
+        print(f"出力先: {out_dir}")
+    if files:
+        print(f"ファイル ({len(files)}):")
+        for f in files:
+            print(f"  {Path(f).name}")
+        subprocess.run(["open", *files[:20]], check=False)
+    return 0 if rc == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

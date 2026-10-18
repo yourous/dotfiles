@@ -3,7 +3,7 @@
 #   rollback.sh snapshot   導入前の指紋を baseline.txt に記録する (導入前に 1 回だけ実行)
 #   rollback.sh verify     現在の指紋を baseline.txt と比較するだけ (何も変更しない)
 #   rollback.sh            追加物 (brew の opencode / tap, ~/.config,.local/share,.cache の opencode, ~/.local/bin/qc,
-#                          SSH トンネル) を削除してから verify する (確認プロンプトあり)
+#                          ~/.local/bin/ocgen, SSH トンネル) を削除してから verify する (確認プロンプトあり)
 # qwen / llmgen / generate-character-image スキル / WSL 側 (Ollama, systemd) は導入時に一切触らない。
 # したがって追加物を消せば導入前と同一になる。それを sha256 と一覧の diff で機械的に確かめる。
 set -euo pipefail
@@ -60,7 +60,7 @@ case "${1:-}" in
     echo "  - SSH トンネル ($FWD) の停止"
     echo "  - brew uninstall opencode / brew untap anomalyco/tap (ripgrep は導入前に無かった場合のみ削除)"
     echo "  - rm -rf ~/.config/opencode ~/.local/share/opencode ~/.cache/opencode"
-    echo "  - rm -f ~/.local/bin/qc"
+    echo "  - rm -f ~/.local/bin/qc ~/.local/bin/ocgen (AGENTS.md は ~/.config/opencode ごと消える)"
     echo "qwen / llmgen / スキル / WSL は触らない。"
     read -r -p "実行する? [y/N] " ans
     [ "$ans" = "y" ] || { echo "中止"; exit 1; }
@@ -72,7 +72,7 @@ case "${1:-}" in
       if [ -z "$(brew uses --installed ripgrep)" ]; then brew uninstall ripgrep; echo "ripgrep も削除 (導入前に無く、他から使われていない)"; fi
     fi
     rm -rf "$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.cache/opencode"
-    rm -f "$HOME/.local/bin/qc"
+    rm -f "$HOME/.local/bin/qc" "$HOME/.local/bin/ocgen"
     echo
     verify || true
     echo
