@@ -2,25 +2,78 @@
 # qc: OpenCode (TUI のコーディングエージェント) を WSL の Ollama のモデル qwen38-hauhau:q5 で起動する。
 # qwen (llmgen chat。画像・動画生成を内包) とは独立で、qwen 側のファイルは一切使わない・変えない。
 # Ollama は WSL の 127.0.0.1:11434 にしか bind していないため、Mac の 11434 へ SSH ポートフォワードを張ってから opencode を exec する。
-#   qc [opencode の引数...]   トンネルを (無ければ) 張って OpenCode を起動。例: qc / qc -m ollama/qwen38-hauhau:q5
-#   qc --down                 常駐しているトンネルを落とす
+#   qc [opencode の引数...]    トンネルを (無ければ) 張って OpenCode を起動
+#   qc --up                    トンネルを張るだけ (冪等。プラグインが LLM 呼び出しの直前に使う)
+#   qc --down                  トンネルを落とす (待機中の自動 down も解除)
+#   qc --clear                 OpenCode の全セッション (会話履歴) とログを消す (OpenCode 停止中のみ)
+#   qc --autodown arm|cancel   応答完了の QC_AUTODOWN_SEC 秒後 (既定 600) に --down する独立タイマーを仕掛ける / 解除する。
+#                              ~/.config/opencode/plugins/qc-autodown.js が session.idle で arm、chat.params で cancel + --up を呼ぶ。
+#                              --down はローカルの ssh を kill するだけなので通信は不要。ssh 自体も回線断から約 90 秒で自滅する
 # 設定: ~/dotfiles/opencode/opencode.json (→ ~/.config/opencode/opencode.json)。導入前に戻す: ~/dotfiles/opencode/rollback.sh
 set -euo pipefail
 PORT=11434
 HOST="${LLMGEN_SSH_HOST:-wsl}"
 FWD="$PORT:127.0.0.1:$PORT"
+STATE="$HOME/.local/state/qc"
+PIDF="$STATE/autodown.pid"
+DATA="$HOME/.local/share/opencode"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
+logf() { mkdir -p "$STATE"; echo "$(date '+%m-%d %H:%M:%S') $*" >> "$STATE/qc.log"; }
 up() { curl -s --max-time 2 "http://127.0.0.1:$PORT/api/version" >/dev/null; }
 
-if [ "${1:-}" = "--down" ]; then
-  if pkill -f -- "-L $FWD $HOST"; then echo "トンネルを落とした ($FWD)"; else echo "トンネルは張られていない"; fi
-  exit 0
-fi
-
-if ! up; then
+tunnel_up() {
+  up && { logf "up (already)"; return 0; }
   echo "[qc] WSL ($HOST) の Ollama へトンネルを張る ($FWD)" >&2
   ssh -f -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L "$FWD" "$HOST"
-  for _ in $(seq 1 20); do up && break; sleep 0.5; done
-  up || { echo "[qc] Ollama に届かない。WSL 側を確認: ssh $HOST 'systemctl status ollama'" >&2; exit 1; }
-fi
-exec opencode "$@"
+  for _ in $(seq 1 20); do up && { logf "up"; return 0; }; sleep 0.5; done
+  echo "[qc] Ollama に届かない。WSL 側を確認: ssh $HOST 'systemctl status ollama'" >&2
+  return 1
+}
+
+autodown_cancel() {
+  [ -f "$PIDF" ] || return 0
+  pid=$(cat "$PIDF" 2>/dev/null || true)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    pkill -P "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || true
+    logf "autodown cancel (pid $pid)"
+  fi
+  rm -f "$PIDF"
+}
+
+case "${1:-}" in
+  --up)
+    tunnel_up ;;
+  --down)
+    autodown_cancel
+    if pkill -f -- "-L $FWD $HOST"; then echo "トンネルを落とした ($FWD)"; logf "down"; else echo "トンネルは張られていない"; fi ;;
+  --clear)
+    if pgrep -x opencode >/dev/null; then
+      echo "OpenCode が動いている。終了してから qc --clear を実行する" >&2; exit 1
+    fi
+    n=0
+    for f in "$DATA/opencode.db" "$DATA/opencode.db-wal" "$DATA/opencode.db-shm"; do
+      [ -e "$f" ] && { rm -f "$f"; n=$((n + 1)); }
+    done
+    [ -d "$DATA/log" ] && rm -rf "$DATA/log"
+    echo "セッション DB ($n ファイル) とログを消した。次回起動で空の状態から作り直される"; logf "clear" ;;
+  --autodown)
+    case "${2:-}" in
+      arm)
+        autodown_cancel
+        mkdir -p "$STATE"
+        sec="${QC_AUTODOWN_SEC:-600}"
+        nohup sh -c "sleep $sec && \"$SELF\" --down" >/dev/null 2>&1 &
+        echo $! > "$PIDF"
+        logf "autodown arm ($sec s, pid $!)"
+        echo "[qc] $sec 秒後に自動 down (pid $!)" >&2 ;;
+      cancel)
+        autodown_cancel ;;
+      *)
+        echo "usage: qc --autodown arm|cancel" >&2; exit 64 ;;
+    esac ;;
+  *)
+    tunnel_up || exit 1
+    exec opencode "$@" ;;
+esac

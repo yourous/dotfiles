@@ -60,7 +60,7 @@ case "${1:-}" in
     echo "  - SSH トンネル ($FWD) の停止"
     echo "  - brew uninstall opencode / brew untap anomalyco/tap (ripgrep は導入前に無かった場合のみ削除)"
     echo "  - rm -rf ~/.config/opencode ~/.local/share/opencode ~/.cache/opencode"
-    echo "  - rm -f ~/.local/bin/qc ~/.local/bin/ocgen (AGENTS.md は ~/.config/opencode ごと消える)"
+    echo "  - rm -f ~/.local/bin/qc ~/.local/bin/ocgen、rm -rf ~/.local/state/qc (AGENTS.md / plugins は ~/.config/opencode ごと消える)"
     echo "qwen / llmgen / スキル / WSL は触らない。"
     read -r -p "実行する? [y/N] " ans
     [ "$ans" = "y" ] || { echo "中止"; exit 1; }
@@ -72,7 +72,9 @@ case "${1:-}" in
       if [ -z "$(brew uses --installed ripgrep)" ]; then brew uninstall ripgrep; echo "ripgrep も削除 (導入前に無く、他から使われていない)"; fi
     fi
     rm -rf "$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.cache/opencode"
+    "$HOME/.local/bin/qc" --down >/dev/null 2>&1 || true
     rm -f "$HOME/.local/bin/qc" "$HOME/.local/bin/ocgen"
+    rm -rf "$HOME/.local/state/qc"
     echo
     verify || true
     echo

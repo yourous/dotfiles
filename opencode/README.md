@@ -7,9 +7,30 @@ WSL 側 (Ollama, systemd) は一切変更しない。
 ## 使い方
 
 ```bash
-qc            # 11434 へ SSH トンネル (wsl) を張り、OpenCode を起動。モデルは qwen38-hauhau:q5 固定
-qc --down     # 常駐トンネルを落とす
+qc                        # 11434 へ SSH トンネル (wsl) を張り、OpenCode を起動。モデルは qwen38-hauhau:q5 固定
+qc --up / qc --down       # トンネルを張るだけ / 落とす (自動 down のタイマーも解除)
+qc --clear                # 全セッション (会話履歴) とログを消す (OpenCode 停止中のみ)
+qc --autodown arm|cancel  # 応答完了 10 分後の自動 down を仕掛ける / 解除する (通常はプラグインが呼ぶ)
 ```
+
+### 自動 down (10 分)
+
+`plugins/qc-autodown.js` が OpenCode の応答完了 (`session.idle`) で `qc --autodown arm` を呼び、10 分後に
+`qc --down` が走る独立プロセスを仕掛ける。次の発言では LLM 呼び出しの直前 (`chat.params`) にタイマーを解除し
+`qc --up` でトンネルを張り直すので、落ちた後に話しかけても接続エラーにはならない。
+`qc --down` はローカルの ssh を kill するだけで通信不要。回線が切れた場合は ssh 自体が約 90 秒で自滅し、
+スリープ中はタイマーが止まって復帰後に発火する。秒数は `QC_AUTODOWN_SEC` で変えられる。
+
+### 最速の入口: シェルモード `!ocgen`
+
+TUI で先頭に `!` を付けると LLM を呼ばずにコマンドだけ実行する (実測: トークン 0、Ollama への要求 0)。
+
+```
+!ocgen "Z-Image で白い猫が夏の庭にいる画像を 2 枚" --count 2 --no-restore
+```
+
+`--no-restore` で生成後の ComfyUI 再起動と Qwen 先行ロードを省くため、旧 `qwen` と同じ時間構造になる
+(次に LLM へ話しかけたときに約 70 秒払う)。依頼文に Z-Image / FLUX と書けばそのモデルが使われる。
 
 OpenCode 内: `/init` でその project に AGENTS.md を作る、Tab で Plan / Build 切替、`/models` でモデル一覧。
 
@@ -40,6 +61,7 @@ ocgen "<依頼文>" [--count N] [--image <path> ...] [--dry-run]
 | `bin/qc` | 起動ラッパー (トンネル + `exec opencode`) | `~/.local/bin/qc` |
 | `opencode/AGENTS.md` | OpenCode のグローバル規則 (生成依頼は `ocgen` を 1 回だけ実行) | `~/.config/opencode/AGENTS.md` |
 | `opencode/ocgen` | 生成ラッパー (判断 → cgen → ComfyUI 再起動 → Qwen 再ロード) | `~/.local/bin/ocgen` |
+| `opencode/plugins/qc-autodown.js` | 応答完了 10 分後の自動 down、LLM 呼び出し前のトンネル保証 | `~/.config/opencode/plugins` (ディレクトリごと) |
 | `opencode/opencode.json` | provider `ollama` (`@ai-sdk/openai-compatible`, `http://127.0.0.1:11434/v1`)、既定モデル、`enabled_providers` | `~/.config/opencode/opencode.json` |
 | `opencode/rollback.sh` | `snapshot` / `verify` / 導入前へ戻す | リンクしない |
 | `opencode/baseline.txt` | 導入前の指紋 (`rollback.sh snapshot` の出力) | リンクしない |
@@ -58,6 +80,7 @@ ln -sfn ~/dotfiles/opencode/opencode.json ~/.config/opencode/opencode.json
 ln -sfn ~/dotfiles/bin/qc ~/.local/bin/qc
 ln -sfn ~/dotfiles/opencode/ocgen ~/.local/bin/ocgen
 ln -sfn ~/dotfiles/opencode/AGENTS.md ~/.config/opencode/AGENTS.md
+ln -sfn ~/dotfiles/opencode/plugins ~/.config/opencode/plugins
 ```
 
 ## 導入前に戻す

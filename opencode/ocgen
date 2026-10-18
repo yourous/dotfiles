@@ -10,13 +10,19 @@ qwen (llmgen chat) との違い:
     OpenCode は最終報告のために必ずもう 1 ターン LLM を呼ぶ。ComfyUI が VRAM を握ったままだと
     Ollama のロードが 5 分待って失敗する (2026-10-19 実測 657 秒の主因)
 
-  ocgen "<依頼文>" [--count N] [--image <path> ...] [--dry-run]
+  - 依頼文に Z-Image / FLUX の名前があれば、ルーターの選択に関わらずその台帳ワークフロー (zimage_t2i / flux2_t2i) を使う
+  - --no-restore: 生成後の ComfyUI 再起動と Qwen 先行ロードを省く。TUI のシェルモード (!ocgen …) 用。
+    LLM に呼ばれる経路で付けると、次のターンの Qwen ロードが詰まる
+  - 終了時に qc --autodown arm を呼び、応答完了の 10 分後にトンネルを落とす (qc が無ければ何もしない)
+
+  ocgen "<依頼文>" [--count N] [--image <path> ...] [--dry-run] [--no-restore]
 """
 import argparse
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -102,6 +108,27 @@ def judge(req, images):
         except json.JSONDecodeError:
             pass
     return None, out   # 質問など JSON 以外
+
+
+# --------------------------------------------------------------------------- モデル指名 (依頼文に名前があればそれを使う)
+
+T2I_HINTS = (("zimage_t2i", re.compile(r"z[\s_-]?image|ジーイメージ", re.I)),
+             ("flux2_t2i", re.compile(r"flux", re.I)))
+
+
+def apply_model_hint(plan, req):
+    """自由画像 (zimage_t2i / flux2_t2i) で依頼文にモデル名があれば、ルーターの選択をそれに差し替える。
+    差し替え先に無いスロットは plan_catalog が捨てる。"""
+    wf = plan.get("workflow")
+    if wf not in {k for k, _ in T2I_HINTS}:
+        return plan
+    for key, rx in T2I_HINTS:
+        if rx.search(req):
+            if key != wf:
+                log(f"指名により {wf} → {key} に変更")
+                plan = dict(plan, workflow=key)
+            break
+    return plan
 
 
 # --------------------------------------------------------------------------- 分岐ごとのコマンド組み立て
@@ -204,6 +231,7 @@ def main():
     ap.add_argument("--count", type=int, help="枚数 (依頼に書いてあれば指定する)")
     ap.add_argument("--image", action="append", default=[], help="添付画像 (順に @1, @2 …)")
     ap.add_argument("--dry-run", action="store_true", help="判断と組み立てたコマンドの表示まで (生成しない)")
+    ap.add_argument("--no-restore", action="store_true", help="生成後の ComfyUI 再起動と Qwen 先行ロードを省く (シェルモード用)")
     a = ap.parse_args()
     images = [str(Path(p).expanduser().resolve()) for p in a.image]
     for p in images:
@@ -215,8 +243,9 @@ def main():
     if plan is None or "question" in plan:
         print(plan["question"] if plan else raw.strip(), flush=True)
         return 0
+    log(f"判断: {plan.get('workflow')} — {plan.get('why', '')}")
+    plan = apply_model_hint(plan, a.request)
     wf = plan.get("workflow")
-    log(f"判断: {wf} — {plan.get('why', '')}")
 
     delegated = False   # llmgen に任せる分岐は、Qwen の降ろしも llmgen 側が行う
     if wf == "char_image":
@@ -236,7 +265,10 @@ def main():
         unload()
     rc, out = run_stream(cmd)
     res = result_json(out)
-    restore_gpu()
+    if a.no_restore:
+        log("--no-restore: ComfyUI の再起動と Qwen の先行ロードは省く")
+    else:
+        restore_gpu()
 
     files = [str(f) for f in (res.get("files") or [])]
     out_dir = res.get("finish_dir") if res.get("finish_files") else res.get("output_dir")
@@ -250,6 +282,9 @@ def main():
         for f in files:
             print(f"  {Path(f).name}")
         subprocess.run(["open", *files[:20]], check=False)
+    qc = shutil.which("qc") or str(Path.home() / ".local" / "bin" / "qc")
+    if Path(qc).exists():
+        subprocess.run([qc, "--autodown", "arm"], check=False, stderr=subprocess.DEVNULL)
     return 0 if rc == 0 else 1
 
 
