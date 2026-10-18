@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# qc: OpenCode (TUI のコーディングエージェント) を WSL の Ollama のモデル qwen38-hauhau:q5 で起動する。
+# qwen (llmgen chat。画像・動画生成を内包) とは独立で、qwen 側のファイルは一切使わない・変えない。
+# Ollama は WSL の 127.0.0.1:11434 にしか bind していないため、Mac の 11434 へ SSH ポートフォワードを張ってから opencode を exec する。
+#   qc [opencode の引数...]   トンネルを (無ければ) 張って OpenCode を起動。例: qc / qc -m ollama/qwen38-hauhau:q5
+#   qc --down                 常駐しているトンネルを落とす
+# 設定: ~/dotfiles/opencode/opencode.json (→ ~/.config/opencode/opencode.json)。導入前に戻す: ~/dotfiles/opencode/rollback.sh
+set -euo pipefail
+PORT=11434
+HOST="${LLMGEN_SSH_HOST:-wsl}"
+FWD="$PORT:127.0.0.1:$PORT"
+
+up() { curl -s --max-time 2 "http://127.0.0.1:$PORT/api/version" >/dev/null; }
+
+if [ "${1:-}" = "--down" ]; then
+  if pkill -f -- "-L $FWD $HOST"; then echo "トンネルを落とした ($FWD)"; else echo "トンネルは張られていない"; fi
+  exit 0
+fi
+
+if ! up; then
+  echo "[qc] WSL ($HOST) の Ollama へトンネルを張る ($FWD)" >&2
+  ssh -f -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L "$FWD" "$HOST"
+  for _ in $(seq 1 20); do up && break; sleep 0.5; done
+  up || { echo "[qc] Ollama に届かない。WSL 側を確認: ssh $HOST 'systemctl status ollama'" >&2; exit 1; }
+fi
+exec opencode "$@"

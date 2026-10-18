@@ -1,0 +1,66 @@
+## sha256: qwen 関連ファイル (導入で触らないもの)
+667a39188847c6e210f6d92f785dd120241ed1ee23cee9dcbf684c61bdadf302  ~/dotfiles/bin/qwen
+757e32f7aa0ef94ff80a580cafd0877725c043723841ac6a2f58f9b6259735d2  ~/dotfiles/bin/llmgen
+2f42212268e19a441053eaf8e2dd3e9518e1ecdc985b77dc7f236973d4173ec3  ~/.claude/skills/generate-character-image/SKILL.md
+4783583da7770c4b839b3d4afc8bdd0830442de501bd5c6bbd2898cf45021485  ~/.claude/skills/generate-character-image/workflows.json
+bff13c51e0ae337ac0bb0c58760a7c4a4b126dfaea57bf07dd5a97dba65d17af  ~/.claude/skills/generate-character-image/characters.json
+abfba881bc1ee6ebd30025b4356605d024c5b098b697f962fbf5f54454a0d66b  ~/.claude/skills/generate-character-image/scripts/llmgen.py
+## ~/.local/bin (名前 -> リンク先)
+claude -> ~/.local/share/claude/versions/2.1.302
+devlog -> ~/dotfiles/bin/devlog
+docker -> /Applications/Docker.app/Contents/Resources/bin/docker
+docker-credential-desktop -> /Applications/Docker.app/Contents/Resources/bin/docker-credential-desktop
+docker-prune-monthly.sh  
+gigaup -> ~/dotfiles/bin/gigaup
+llmgen -> ~/dotfiles/bin/llmgen
+qpsync  
+qwen -> ~/dotfiles/bin/qwen
+## brew: opencode / ripgrep (opencode の依存) の有無
+(なし)
+## brew tap
+ethereum/ethereum
+homebrew/services
+jfarcand/tap
+ngrok/ngrok
+stripe/stripe-cli
+supabase/tap
+## opencode のディレクトリ
+absent: ~/.config/opencode
+absent: ~/.local/share/opencode
+absent: ~/.cache/opencode
+## WSL (wsl): Ollama のモデル登録と systemd 設定
+--- ollama list (NAME ID SIZE)
+NAME ID SIZE MODIFIED
+qwen38-hauhau:q5 93c125068ea1 21 GB
+gemma4-hauhau:q4 9da27fc96c27 20 GB
+gemma4:31b 17ba34c06c80 20 GB
+qwen3.8:27b aaee06c39dcf 17 GB
+--- modelfile qwen38-hauhau:q5
+
+FROM /usr/share/ollama/.ollama/models/blobs/sha256-a21e22af885bd2f7c430a72b550a78f5445966e6a72d3143b0950baa0bd6d411
+FROM /usr/share/ollama/.ollama/models/blobs/sha256-5681b690bcb8eb10cd28d62d078cb4e01521a3ea4880a3fc7d54de72de2dd142
+TEMPLATE {{ .Prompt }}
+RENDERER qwen3.8
+PARSER qwen3.5
+PARAMETER presence_penalty 0
+PARAMETER repeat_penalty 1
+PARAMETER temperature 1
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER draft_num_predict 4
+PARAMETER min_p 0
+
+--- systemd override
+# 2026-10-11: ローカル LLM 比較用 (Qwen3.8-27B / Gemma 4 31B)。
+# RAM は ComfyUI 26G + chevron 4G で枠が無いので、全層 GPU 載せを前提に上限を付ける。
+# OOMScoreAdjust は既定のまま (chevron 側が -500 なので、枯渇時は ollama が先に落ちる)。
+[Service]
+MemoryMax=12G
+MemorySwapMax=2G
+Environment=OLLAMA_HOST=127.0.0.1:11434
+Environment=OLLAMA_MAX_LOADED_MODELS=1
+Environment=OLLAMA_NUM_PARALLEL=1
+Environment=OLLAMA_KEEP_ALIVE=10m
+Environment=OLLAMA_FLASH_ATTENTION=1
+Environment=OLLAMA_KV_CACHE_TYPE=q8_0
+Environment=OLLAMA_CONTEXT_LENGTH=32768
