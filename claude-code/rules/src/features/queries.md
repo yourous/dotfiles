@@ -6,15 +6,15 @@ paths:
 # queries Rules
 
 queries を実装する前に、この規範を理解してから書け。
-ESLint (`@yasainet/eslint`) が最終保証だが、error message をすり抜けるための実装はするな。
+ESLint (`@yasainet/eslint-config`) が最終保証だが、error message をすり抜けるための実装はするな。
 error が出たら「意図」に寄せて直せ。規約の裏をかいて黙らせるな。
 
 queries は features の最薄層。I/O を 1 回叩き `safe` で `{ data, error }` に畳むだけに徹せよ。
 
 ## 位置
 
-- 呼ばれる: services から（entries は queries を直接 import するな、service 経由）
-- 呼ぶ: `lib/*`（lib は queries からのみ import 可）
+- 呼ばれる: services から（loaders / actions は queries を直接 import するな、services 経由）
+- 呼ぶ: 対応する `@/lib/{api}` だけ（`queries/payjp.ts` は `@/lib/payjp`。lib は queries からのみ import 可）
 - 1 query = I/O 1 回 + `safe`。分岐も合成もしない
 
 ## 禁止構文
@@ -23,7 +23,7 @@ queries は features の最薄層。I/O を 1 回叩き `safe` で `{ data, erro
 - if 禁止。条件分岐は services に置く
 - loop 禁止。反復は services に置く（queries は薄い CRUD ラッパー）
 - throw 禁止。Supabase の `{ data, error }` をそのまま返す
-- logger 禁止（entries 以外）。ログ出力は entries に集約
+- logger 禁止。想定外の失敗は throw のまま流し、`instrumentation.ts`（Sentry）に記録させる
 - `@/` パスの動的 import 禁止。内部依存は `queries/<prefix>.ts` を作る（外部 npm の cold-start 遅延 import のみ可）
 
 > [!NOTE]
