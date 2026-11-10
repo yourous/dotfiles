@@ -24,6 +24,7 @@ services は features の orchestration 層。分岐・合成・複数 I/O を�
   - `T | null` / `{ data, error }` / 空デフォルト のいずれか
 - 名指しできない失敗は throw のまま流す。画面は `error.tsx`、記録は `instrumentation.ts` が受け持つ
 - logger 禁止。ログを書くのは Route Handler だけ
+  - 画面に理由を出さない想定内の失敗（例: カード登録の拒否、PAY.JP の課金失敗）は、値を返す直前に同一 feature の `queries/sentry.ts` を呼んで Sentry Logs に残す。Issues には送らない
 - `@/` パスの動的 import 禁止。内部依存は `services/<prefix>.ts` を作る（外部 npm の cold-start 遅延 import のみ可）
 
 ## dead fallback の禁止

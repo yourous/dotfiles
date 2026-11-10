@@ -24,6 +24,7 @@ queries は features の最薄層。I/O を 1 回叩き `safe` で `{ data, erro
 - loop 禁止。反復は services に置く（queries は薄い CRUD ラッパー）
 - throw 禁止。Supabase の `{ data, error }` をそのまま返す
 - logger 禁止。想定外の失敗は throw のまま流し、`instrumentation.ts`（Sentry）に記録させる
+  - `queries/sentry.ts` は例外。`@/lib/sentry` の `captureRejection` を呼ぶ送信関数を置き、送信は同期で失敗しないため `{ data, error }` に畳まず `void` で返す
 - `@/` パスの動的 import 禁止。内部依存は `queries/<prefix>.ts` を作る（外部 npm の cold-start 遅延 import のみ可）
 
 > [!NOTE]
